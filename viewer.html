@@ -1,0 +1,2436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Claude Inspector</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --bg-card: #181a20;
+    --bg-card-hover: #1e2028;
+    --bg-code: #12131a;
+    --border: #2a2d38;
+    --border-hover: #3d4155;
+    --text: #e1e3ea;
+    --text-dim: #8b8fa3;
+    --text-muted: #5e6278;
+    --accent: #7c6ef0;
+    --accent-dim: #5a4fbd;
+    --user-color: #4ea8de;
+    --assistant-color: #c084fc;
+    --tool-call-color: #f59e42;
+    --tool-result-color: #4ade80;
+    --thinking-color: #818cf8;
+    --error-color: #f87171;
+    --warn-color: #fbbf24;
+    --input-bg: #1a1c24;
+    --scrollbar-track: #181a20;
+    --scrollbar-thumb: #2a2d38;
+    --tag-bg: #23263080;
+    /* Turn type colors */
+    --type-topic: #64748b;
+    --type-main: #c084fc;
+    --type-subagent: #38bdf8;
+    --type-suggestion: #94a3b8;
+    /* Artifact colors */
+    --artifact-skill: #f59e42;
+    --artifact-rule: #2dd4bf;
+    --artifact-plan: #a855f7;
+    --artifact-hook: #ec4899;
+    --artifact-claudemd: #3b82f6;
+    --artifact-agent: #06b6d4;
+    --artifact-settings: #94a3b8;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: 'SF Mono', 'Cascadia Code', 'Fira Code', 'JetBrains Mono', monospace;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    font-size: 13px;
+    overflow-x: hidden;
+  }
+
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: var(--scrollbar-track); }
+  ::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #3d4155; }
+
+  /* ─── Drop zone / landing ─── */
+  #landing {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100vh;
+    gap: 24px;
+  }
+
+  #landing h1 { font-size: 28px; font-weight: 600; color: var(--text); letter-spacing: -0.5px; }
+  #landing h1 span { color: var(--accent); }
+
+  #drop-zone {
+    width: 480px;
+    height: 200px;
+    border: 2px dashed var(--border);
+    border-radius: 16px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+
+  #drop-zone:hover, #drop-zone.drag-over {
+    border-color: var(--accent);
+    background: rgba(124, 110, 240, 0.05);
+  }
+
+  #drop-zone .icon { font-size: 40px; opacity: 0.4; }
+  #drop-zone p { color: var(--text-dim); font-size: 14px; }
+  #drop-zone .hint { color: var(--text-muted); font-size: 12px; }
+  #file-input { display: none; }
+
+  /* ─── Main layout ─── */
+  #app { display: none; }
+
+  #header {
+    position: sticky;
+    top: 0;
+    z-index: 100;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 24px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    backdrop-filter: blur(12px);
+  }
+
+  #header .title { font-size: 14px; font-weight: 600; white-space: nowrap; color: var(--text); }
+  #header .title span { color: var(--accent); }
+
+  #header .file-name {
+    color: var(--text-dim);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 300px;
+  }
+
+  #header .stats {
+    display: flex;
+    gap: 16px;
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--text-dim);
+  }
+
+  .stat-val { color: var(--text); font-weight: 600; }
+
+  #header .actions { display: flex; gap: 8px; }
+
+  .btn {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    padding: 5px 12px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-family: inherit;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .btn:hover { border-color: var(--border-hover); color: var(--text); background: var(--bg-card-hover); }
+  .btn.active { background: var(--accent-dim); border-color: var(--accent); color: #fff; }
+
+  /* ─── Token chart ─── */
+  #token-chart-container {
+    padding: 16px 24px;
+    border-bottom: 1px solid var(--border);
+    display: none;
+  }
+
+  #token-chart-container.visible { display: block; }
+
+  .chart-title {
+    font-size: 12px;
+    color: var(--text-dim);
+    margin-bottom: 8px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  #token-chart {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 80px;
+    width: 100%;
+  }
+
+  .chart-bar-group {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    height: 100%;
+    justify-content: flex-end;
+    cursor: pointer;
+    position: relative;
+  }
+
+  .chart-bar-group:hover .chart-tooltip { display: block; }
+
+  .chart-bar {
+    width: 100%;
+    min-height: 1px;
+    border-radius: 2px 2px 0 0;
+    transition: opacity 0.15s;
+  }
+
+  .chart-bar.input { background: var(--user-color); opacity: 0.7; }
+  .chart-bar.output { background: var(--assistant-color); opacity: 0.7; }
+  .chart-bar.cache { background: var(--tool-result-color); opacity: 0.5; }
+
+  .chart-bar-group:hover .chart-bar { opacity: 1; }
+  .chart-bar-group.type-topic .chart-bar { opacity: 0.3; }
+  .chart-bar-group.type-suggestion .chart-bar { opacity: 0.3; }
+
+  .chart-label {
+    font-size: 9px;
+    color: var(--text-muted);
+    margin-top: 2px;
+  }
+
+  .chart-tooltip {
+    display: none;
+    position: absolute;
+    bottom: calc(100% + 4px);
+    left: 50%;
+    transform: translateX(-50%);
+    background: #23263d;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 11px;
+    white-space: nowrap;
+    z-index: 10;
+    pointer-events: none;
+  }
+
+  .chart-legend {
+    display: flex;
+    gap: 16px;
+    margin-top: 8px;
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+
+  .legend-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    display: inline-block;
+    margin-right: 4px;
+    vertical-align: middle;
+  }
+
+  /* ─── Turns container ─── */
+  #turns {
+    padding: 16px 24px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    max-width: 1200px;
+    margin: 0 auto;
+  }
+
+  /* ─── Phase labels ─── */
+  .phase-label {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 0 4px;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-muted);
+  }
+
+  .phase-label::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  .phase-label .phase-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+  }
+
+  /* ─── Sub-agent group ─── */
+  .subagent-group {
+    border-left: 2px solid var(--type-subagent);
+    margin-left: 14px;
+    padding-left: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .subagent-group-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 6px 0;
+    font-size: 12px;
+    color: var(--type-subagent);
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .subagent-group-header:hover { color: var(--text); }
+
+  .subagent-group-header .chevron {
+    font-size: 10px;
+    transition: transform 0.2s;
+  }
+
+  .subagent-group.collapsed .chevron { transform: rotate(0deg); }
+  .subagent-group.expanded .chevron { transform: rotate(90deg); }
+
+  .subagent-group-header .group-info {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .subagent-turns {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .subagent-group.collapsed .subagent-turns { display: none; }
+
+  /* ─── Turn card ─── */
+  .turn-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow: hidden;
+    transition: border-color 0.15s;
+  }
+
+  .turn-card:hover { border-color: var(--border-hover); }
+
+  .turn-card.type-topic { opacity: 0.6; }
+  .turn-card.type-topic:hover { opacity: 0.85; }
+  .turn-card.type-suggestion { opacity: 0.6; }
+  .turn-card.type-suggestion:hover { opacity: 0.85; }
+
+  .turn-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    cursor: pointer;
+    user-select: none;
+    border-bottom: 1px solid transparent;
+    transition: background 0.1s;
+  }
+
+  .turn-header:hover { background: var(--bg-card-hover); }
+  .turn-card.expanded .turn-header { border-bottom-color: var(--border); }
+
+  .turn-number {
+    font-weight: 700;
+    font-size: 14px;
+    color: var(--accent);
+    min-width: 32px;
+  }
+
+  .turn-type-badge {
+    font-size: 9px;
+    font-weight: 700;
+    padding: 2px 6px;
+    border-radius: 3px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+  }
+
+  .turn-type-badge.topic { background: rgba(100, 116, 139, 0.2); color: var(--type-topic); border: 1px solid rgba(100, 116, 139, 0.3); }
+  .turn-type-badge.main { background: rgba(192, 132, 252, 0.12); color: var(--type-main); border: 1px solid rgba(192, 132, 252, 0.25); }
+  .turn-type-badge.subagent { background: rgba(56, 189, 248, 0.12); color: var(--type-subagent); border: 1px solid rgba(56, 189, 248, 0.25); }
+  .turn-type-badge.suggestion { background: rgba(148, 163, 184, 0.15); color: var(--type-suggestion); border: 1px solid rgba(148, 163, 184, 0.25); }
+
+  /* ─── Artifact badges ─── */
+  .artifact-badges {
+    display: inline-flex;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+
+  .artifact-badge {
+    font-size: 9px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 3px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: opacity 0.15s;
+  }
+
+  .artifact-badge:hover { opacity: 0.8; }
+
+  .artifact-badge.skill { background: rgba(245, 158, 66, 0.15); color: var(--artifact-skill); border: 1px solid rgba(245, 158, 66, 0.3); }
+  .artifact-badge.rule { background: rgba(45, 212, 191, 0.15); color: var(--artifact-rule); border: 1px solid rgba(45, 212, 191, 0.3); }
+  .artifact-badge.plan { background: rgba(168, 85, 247, 0.15); color: var(--artifact-plan); border: 1px solid rgba(168, 85, 247, 0.3); }
+  .artifact-badge.hook { background: rgba(236, 72, 153, 0.15); color: var(--artifact-hook); border: 1px solid rgba(236, 72, 153, 0.3); }
+  .artifact-badge.claudemd { background: rgba(59, 130, 246, 0.15); color: var(--artifact-claudemd); border: 1px solid rgba(59, 130, 246, 0.3); }
+  .artifact-badge.agent { background: rgba(6, 182, 212, 0.15); color: var(--artifact-agent); border: 1px solid rgba(6, 182, 212, 0.3); }
+  .artifact-badge.settings { background: rgba(148, 163, 184, 0.15); color: var(--artifact-settings); border: 1px solid rgba(148, 163, 184, 0.3); }
+
+  /* ─── Artifact filter buttons ─── */
+  .artifact-filter-btn {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 3px 8px;
+    border-radius: 4px;
+    text-transform: uppercase;
+    letter-spacing: 0.3px;
+    cursor: pointer;
+    border: 1px solid;
+    transition: all 0.15s;
+    opacity: 0.5;
+    font-family: inherit;
+    background: transparent;
+  }
+
+  .artifact-filter-btn:hover { opacity: 0.8; }
+  .artifact-filter-btn.active { opacity: 1; }
+
+  .artifact-filter-btn.skill { color: var(--artifact-skill); border-color: var(--artifact-skill); }
+  .artifact-filter-btn.skill.active { background: rgba(245, 158, 66, 0.15); }
+  .artifact-filter-btn.rule { color: var(--artifact-rule); border-color: var(--artifact-rule); }
+  .artifact-filter-btn.rule.active { background: rgba(45, 212, 191, 0.15); }
+  .artifact-filter-btn.plan { color: var(--artifact-plan); border-color: var(--artifact-plan); }
+  .artifact-filter-btn.plan.active { background: rgba(168, 85, 247, 0.15); }
+  .artifact-filter-btn.hook { color: var(--artifact-hook); border-color: var(--artifact-hook); }
+  .artifact-filter-btn.hook.active { background: rgba(236, 72, 153, 0.15); }
+  .artifact-filter-btn.claudemd { color: var(--artifact-claudemd); border-color: var(--artifact-claudemd); }
+  .artifact-filter-btn.claudemd.active { background: rgba(59, 130, 246, 0.15); }
+  .artifact-filter-btn.agent { color: var(--artifact-agent); border-color: var(--artifact-agent); }
+  .artifact-filter-btn.agent.active { background: rgba(6, 182, 212, 0.15); }
+  .artifact-filter-btn.settings { color: var(--artifact-settings); border-color: var(--artifact-settings); }
+  .artifact-filter-btn.settings.active { background: rgba(148, 163, 184, 0.15); }
+
+  .turn-model {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: var(--tag-bg);
+    color: var(--text-dim);
+  }
+
+  .turn-model.opus { color: var(--assistant-color); border: 1px solid rgba(192, 132, 252, 0.2); }
+  .turn-model.sonnet { color: var(--user-color); border: 1px solid rgba(78, 168, 222, 0.2); }
+  .turn-model.haiku { color: var(--tool-result-color); border: 1px solid rgba(74, 222, 128, 0.2); }
+
+  .turn-preview {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-dim);
+    font-size: 12px;
+  }
+
+  .turn-tokens {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+    display: flex;
+    gap: 8px;
+  }
+
+  .turn-tokens .in { color: var(--user-color); }
+  .turn-tokens .out { color: var(--assistant-color); }
+  .turn-tokens .cached { color: var(--tool-result-color); }
+
+  .turn-stop {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 3px;
+    background: var(--tag-bg);
+    color: var(--text-muted);
+  }
+
+  .turn-stop.tool_use { color: var(--tool-call-color); }
+
+  .turn-time {
+    font-size: 11px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .turn-chevron {
+    color: var(--text-muted);
+    transition: transform 0.2s;
+    font-size: 12px;
+  }
+
+  .turn-card.expanded .turn-chevron { transform: rotate(90deg); }
+
+  .turn-body { display: none; padding: 0; }
+  .turn-card.expanded .turn-body { display: block; }
+
+  /* ─── Sections inside a turn ─── */
+  .section { border-bottom: 1px solid var(--border); }
+  .section:last-child { border-bottom: none; }
+
+  .section-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    cursor: pointer;
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: var(--text-dim);
+    user-select: none;
+    transition: background 0.1s;
+  }
+
+  .section-header:hover { background: var(--bg-card-hover); }
+
+  .section-header .chevron {
+    font-size: 10px;
+    transition: transform 0.2s;
+    color: var(--text-muted);
+  }
+
+  .section.expanded .section-header .chevron { transform: rotate(90deg); }
+
+  .section-header .badge {
+    font-size: 10px;
+    padding: 1px 6px;
+    border-radius: 3px;
+    background: var(--tag-bg);
+    color: var(--text-muted);
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: 0;
+  }
+
+  .section-header .changed {
+    color: var(--warn-color);
+    font-size: 10px;
+    font-weight: 400;
+    text-transform: none;
+    letter-spacing: 0;
+  }
+
+  .section-body { display: none; padding: 12px 16px; }
+  .section.expanded .section-body { display: block; }
+
+  /* ─── Message blocks ─── */
+  .msg-block {
+    margin-bottom: 12px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    border-left: 3px solid;
+  }
+
+  .msg-block:last-child { margin-bottom: 0; }
+
+  .msg-block.user { background: rgba(78, 168, 222, 0.06); border-left-color: var(--user-color); }
+  .msg-block.assistant { background: rgba(192, 132, 252, 0.06); border-left-color: var(--assistant-color); }
+  .msg-block.tool-call { background: rgba(245, 158, 66, 0.06); border-left-color: var(--tool-call-color); }
+  .msg-block.tool-result { background: rgba(74, 222, 128, 0.06); border-left-color: var(--tool-result-color); }
+  .msg-block.thinking { background: rgba(129, 140, 248, 0.06); border-left-color: var(--thinking-color); }
+  .msg-block.error { background: rgba(248, 113, 113, 0.06); border-left-color: var(--error-color); }
+
+  .msg-label {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .msg-block.user .msg-label { color: var(--user-color); }
+  .msg-block.assistant .msg-label { color: var(--assistant-color); }
+  .msg-block.tool-call .msg-label { color: var(--tool-call-color); }
+  .msg-block.tool-result .msg-label { color: var(--tool-result-color); }
+  .msg-block.thinking .msg-label { color: var(--thinking-color); }
+  .msg-block.error .msg-label { color: var(--error-color); }
+
+  .msg-label .tool-name { font-weight: 400; font-size: 12px; color: var(--text); }
+
+  .msg-content {
+    font-size: 13px;
+    line-height: 1.65;
+    white-space: pre-wrap;
+    word-break: break-word;
+    color: var(--text);
+  }
+
+  .msg-content.truncated {
+    max-height: 400px;
+    overflow: hidden;
+    position: relative;
+  }
+
+  .msg-content.truncated::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 60px;
+    background: linear-gradient(transparent, var(--bg-card));
+    pointer-events: none;
+  }
+
+  .show-more-btn {
+    display: inline-block;
+    margin-top: 4px;
+    font-size: 11px;
+    color: var(--accent);
+    cursor: pointer;
+    border: none;
+    background: none;
+    font-family: inherit;
+    padding: 2px 0;
+  }
+
+  .show-more-btn:hover { text-decoration: underline; }
+
+  .msg-content pre {
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 10px 12px;
+    margin: 8px 0;
+    overflow-x: auto;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+
+  .msg-content code { background: var(--bg-code); padding: 1px 5px; border-radius: 3px; font-size: 12px; }
+  .msg-content pre code { background: none; padding: 0; }
+
+  /* ─── System prompt diff ─── */
+  .diff-line { font-size: 12px; font-family: inherit; }
+  .diff-add { color: var(--tool-result-color); }
+  .diff-remove { color: var(--error-color); }
+
+  /* ─── Tools list ─── */
+  .tools-grid { display: flex; flex-wrap: wrap; gap: 4px; }
+
+  .tool-tag {
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 4px;
+    background: var(--tag-bg);
+    color: var(--text-dim);
+    border: 1px solid var(--border);
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+
+  .tool-tag:hover { border-color: var(--accent); color: var(--text); }
+  .tool-tag.active { background: rgba(124, 110, 240, 0.15); border-color: var(--accent); color: var(--accent); }
+
+  .tool-detail {
+    margin-top: 12px;
+    background: var(--bg-code);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+  }
+
+  .tool-detail-name { font-size: 14px; font-weight: 600; color: var(--accent); margin-bottom: 6px; }
+  .tool-detail-desc { font-size: 12px; color: var(--text-dim); margin-bottom: 8px; white-space: pre-wrap; max-height: 200px; overflow-y: auto; }
+  .tool-detail-schema { font-size: 11px; color: var(--text-muted); white-space: pre-wrap; max-height: 300px; overflow-y: auto; }
+
+  /* ─── Context compressed indicator ─── */
+  .context-compressed {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 16px;
+    background: rgba(251, 191, 36, 0.1);
+    border-bottom: 1px solid rgba(251, 191, 36, 0.2);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--warn-color);
+  }
+
+  /* ─── API Request Structure ─── */
+  .api-structure { font-size: 12px; font-family: inherit; }
+  .api-structure-row {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 2px 0;
+    color: var(--text-dim);
+  }
+  .api-structure-row.is-new { color: var(--text); }
+  .api-structure-row.is-old { opacity: 0.45; }
+  .api-structure-idx {
+    min-width: 22px;
+    text-align: right;
+    color: var(--text-muted);
+    font-size: 11px;
+  }
+  .api-structure-role {
+    min-width: 65px;
+    font-weight: 600;
+    font-size: 11px;
+  }
+  .api-structure-role.user { color: var(--user-color); }
+  .api-structure-role.assistant { color: var(--assistant-color); }
+  .api-structure-summary {
+    flex: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-size: 11px;
+  }
+  .api-structure-origin {
+    font-size: 10px;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+  .api-structure-new-marker {
+    font-size: 10px;
+    color: var(--tool-call-color);
+    font-weight: 600;
+  }
+  .api-structure-top {
+    padding: 2px 0 6px;
+    color: var(--text-muted);
+    font-size: 11px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 4px;
+  }
+  .api-structure-footer {
+    padding: 6px 0 0;
+    color: var(--text-muted);
+    font-size: 11px;
+    border-top: 1px solid var(--border);
+    margin-top: 4px;
+  }
+
+  /* ─── HTTP debug details ─── */
+  .http-debug-group {
+    font-size: 11px;
+  }
+  .http-debug-group h4 {
+    color: var(--text-dim);
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    padding: 8px 0 4px;
+    margin: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .http-debug-group h4:first-child { padding-top: 0; }
+  .http-debug-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .http-debug-table td {
+    padding: 2px 0;
+    vertical-align: top;
+  }
+  .http-debug-table .hd-key {
+    color: var(--text-muted);
+    white-space: nowrap;
+    padding-right: 12px;
+    width: 1%;
+    font-size: 11px;
+  }
+  .http-debug-table .hd-val {
+    color: var(--text-dim);
+    word-break: break-all;
+    font-size: 11px;
+  }
+  .http-debug-table .hd-val.complex {
+    cursor: pointer;
+    color: var(--accent);
+  }
+  .http-debug-table .hd-val.complex:hover {
+    text-decoration: underline;
+  }
+  .http-debug-json {
+    display: none;
+    padding: 6px 0 6px 12px;
+    color: var(--text-dim);
+    white-space: pre-wrap;
+    word-break: break-all;
+    font-size: 11px;
+    max-height: 250px;
+    overflow-y: auto;
+  }
+  .http-debug-json.visible { display: block; }
+
+  /* ─── Search / filter bar ─── */
+  #filter-bar {
+    display: none;
+    padding: 8px 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+  }
+
+  #filter-bar.visible { display: flex; gap: 12px; align-items: center; }
+
+  #search-input {
+    flex: 1;
+    background: var(--input-bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    padding: 6px 12px;
+    border-radius: 6px;
+    font-family: inherit;
+    font-size: 12px;
+    outline: none;
+  }
+
+  #search-input:focus { border-color: var(--accent); }
+
+  #search-count { font-size: 11px; color: var(--text-dim); white-space: nowrap; }
+
+  /* ─── LIVE indicator ─── */
+  .live-indicator {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    color: #4ade80;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  .live-indicator.active { display: flex; }
+
+  .live-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #4ade80;
+    animation: live-pulse 1.5s ease-in-out infinite;
+  }
+
+  @keyframes live-pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  @media (max-width: 800px) {
+    #turns { padding: 8px; }
+    #header { padding: 8px 12px; }
+    .turn-preview { display: none; }
+    .subagent-group { margin-left: 6px; padding-left: 8px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ─── Landing / Drop Zone ─── -->
+<div id="landing">
+  <h1><span>Claude</span> Inspector</h1>
+  <div id="drop-zone" onclick="document.getElementById('file-input').click()">
+    <div class="icon">&#8615;</div>
+    <p>Drop a .jsonl file here or click to browse</p>
+    <div class="hint">Captured task files from ~/inspector/tasks/</div>
+  </div>
+  <div id="file-list" style="margin-top:24px;width:480px;display:none">
+    <div style="font-size:12px;color:var(--text-dim);margin-bottom:8px;font-weight:600;text-transform:uppercase;letter-spacing:0.5px;">Available Tasks</div>
+    <div id="file-list-items"></div>
+  </div>
+  <input type="file" id="file-input" accept=".jsonl,.jsonlines">
+</div>
+
+<!-- ─── Main App ─── -->
+<div id="app">
+  <div id="header">
+    <div class="title"><span>Claude</span> Inspector</div>
+    <div class="file-name" id="file-name"></div>
+    <div class="live-indicator" id="live-indicator"><span class="live-dot"></span> LIVE</div>
+    <div class="stats" id="stats"></div>
+    <div class="actions">
+      <button class="btn" id="btn-chart" onclick="toggleChart()">Tokens</button>
+      <button class="btn" id="btn-search" onclick="toggleSearch()">Search</button>
+      <button class="btn" id="btn-expand" onclick="expandAll()">Expand All</button>
+      <button class="btn" id="btn-collapse" onclick="collapseAll()">Collapse All</button>
+      <button class="btn" onclick="loadNew()">Open File</button>
+    </div>
+  </div>
+
+  <div id="filter-bar">
+    <input type="text" id="search-input" placeholder="Search messages, tool names, content..." oninput="applyFilters()">
+    <span id="artifact-filters"></span>
+    <span id="search-count"></span>
+  </div>
+
+  <div id="token-chart-container">
+    <div class="chart-title">Token Usage Per Turn</div>
+    <div id="token-chart"></div>
+    <div class="chart-legend">
+      <span><span class="legend-dot" style="background:var(--user-color)"></span> Input</span>
+      <span><span class="legend-dot" style="background:var(--assistant-color)"></span> Output</span>
+      <span><span class="legend-dot" style="background:var(--tool-result-color)"></span> Cache Read</span>
+      <span style="margin-left:12px"><span class="legend-dot" style="background:var(--type-topic)"></span> Dimmed = topic/suggestion</span>
+    </div>
+  </div>
+
+  <div id="turns"></div>
+</div>
+
+<script>
+// ─── State ───
+let records = [];
+let classified = []; // { record, type, groupIdx }
+let prevSystemPrompt = null;
+let currentEventSource = null;
+let isStreaming = false;
+let initDone = false;
+let activeArtifactFilters = new Set();
+
+// ─── SSE Streaming ───
+function startStreaming(filePath) {
+  // Close any existing stream
+  if (currentEventSource) {
+    currentEventSource.close();
+    currentEventSource = null;
+  }
+
+  records = [];
+  prevSystemPrompt = null;
+  initDone = false;
+  isStreaming = true;
+
+  document.getElementById('landing').style.display = 'none';
+  document.getElementById('app').style.display = 'block';
+  document.getElementById('file-name').textContent = filePath.split('/').pop();
+  document.getElementById('live-indicator').classList.add('active');
+
+  const es = new EventSource('/stream?file=' + encodeURIComponent(filePath));
+  currentEventSource = es;
+
+  es.onmessage = function(e) {
+    let rec;
+    try { rec = JSON.parse(e.data); } catch(err) { return; }
+    records.push(rec);
+
+    if (initDone) {
+      // Live update: save state, re-render, restore
+      const state = saveUIState();
+      renderAll();
+      restoreUIState(state);
+    }
+  };
+
+  es.addEventListener('init', function(e) {
+    initDone = true;
+    renderAll();
+  });
+
+  es.onerror = function() {
+    // Connection lost — stop indicator
+    isStreaming = false;
+    document.getElementById('live-indicator').classList.remove('active');
+    es.close();
+    currentEventSource = null;
+  };
+}
+
+function saveUIState() {
+  const expandedTurns = new Set();
+  document.querySelectorAll('.turn-card.expanded').forEach(el => {
+    expandedTurns.add(el.id);
+  });
+  const collapsedGroups = new Set();
+  document.querySelectorAll('.subagent-group.collapsed').forEach(el => {
+    // Use the data attribute we'll set, or index
+    const id = el.dataset.groupId;
+    if (id) collapsedGroups.add(id);
+  });
+  const scrollTop = window.scrollY;
+  const atBottom = (window.innerHeight + window.scrollY) >= (document.body.scrollHeight - 150);
+  const searchText = document.getElementById('search-input').value;
+  const savedArtifactFilters = new Set(activeArtifactFilters);
+  return { expandedTurns, collapsedGroups, scrollTop, atBottom, searchText, savedArtifactFilters };
+}
+
+function restoreUIState(state) {
+  // Re-expand previously expanded turns
+  state.expandedTurns.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.add('expanded');
+  });
+  // Re-collapse previously collapsed subagent groups
+  state.collapsedGroups.forEach(id => {
+    const el = document.querySelector(`.subagent-group[data-group-id="${id}"]`);
+    if (el) {
+      el.classList.add('collapsed');
+      el.classList.remove('expanded');
+    }
+  });
+  // Restore search and artifact filters
+  activeArtifactFilters = state.savedArtifactFilters || new Set();
+  if (state.searchText || activeArtifactFilters.size > 0) {
+    document.getElementById('search-input').value = state.searchText || '';
+    renderArtifactFilterButtons();
+    applyFilters();
+  }
+  // Scroll: if user was near bottom, auto-scroll to bottom; otherwise restore position
+  if (state.atBottom) {
+    window.scrollTo(0, document.body.scrollHeight);
+  } else {
+    window.scrollTo(0, state.scrollTop);
+  }
+}
+
+// ─── Turn type classification ───
+function classifyTurn(r) {
+  const tools = r.tools || [];
+  const sysPrompt = r.system_prompt || '';
+
+  // 1) Topic detection: no tools + system prompt contains topic classification instructions
+  if (tools.length === 0 && (
+    sysPrompt.includes('isNewTopic') ||
+    sysPrompt.includes('new conversation topic') ||
+    sysPrompt.includes('Analyze if this message')
+  )) {
+    return 'topic';
+  }
+
+  // 2) Suggestion mode: user message contains SUGGESTION MODE
+  const newMsgs = r.new_messages || [];
+  for (const msg of newMsgs) {
+    if (msg.role === 'user') {
+      const text = extractAllText(msg.content);
+      if (text.includes('SUGGESTION MODE')) return 'suggestion';
+    }
+  }
+
+  // 3) Sub-agent: has tools but no "Task" tool (sub-agents get restricted toolset)
+  if (tools.length > 0) {
+    const hasTaskTool = tools.some(t => t.name === 'Task');
+    if (!hasTaskTool) return 'subagent';
+  }
+
+  // 4) Main agent
+  return 'main';
+}
+
+// Extract all text from content (for classification)
+function extractAllText(content) {
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content.map(b => {
+      if (typeof b === 'string') return b;
+      if (b && b.type === 'text') return b.text || '';
+      return '';
+    }).join(' ');
+  }
+  return String(content || '');
+}
+
+// Extract Task tool calls from a record's assistant_content
+function findTaskCalls(record) {
+  const calls = [];
+  (record.assistant_content || []).forEach(block => {
+    if (block.type === 'tool_use' && block.name === 'Task') {
+      const input = block.input || {};
+      calls.push({
+        toolUseId: block.id || '',
+        subagentType: input.subagent_type || input.subagentType || 'unknown',
+        description: input.description || '',
+        prompt: input.prompt || '',
+        model: input.model || null
+      });
+    }
+  });
+  return calls;
+}
+
+// Find tool_result matching a tool_use_id in a record's new_messages
+function findTaskResult(record, toolUseId) {
+  for (const msg of (record.new_messages || [])) {
+    if (msg.role !== 'user' || !Array.isArray(msg.content)) continue;
+    for (const block of msg.content) {
+      if (block.type === 'tool_result' && block.tool_use_id === toolUseId) {
+        return {
+          content: extractAllText(block.content),
+          metadata: parseSubagentMetadata(extractAllText(block.content))
+        };
+      }
+    }
+  }
+  return null;
+}
+
+// Parse sub-agent metadata from tool_result text
+// Format: "agentId: xxx\n<usage>total_tokens: 90304\ntool_uses: 28\nduration_ms: 91878</usage>"
+function parseSubagentMetadata(text) {
+  const meta = {};
+  const m1 = text.match(/agentId:\s*(\S+)/);
+  if (m1) meta.agentId = m1[1];
+  const m2 = text.match(/total_tokens:\s*(\d+)/);
+  if (m2) meta.totalTokens = parseInt(m2[1]);
+  const m3 = text.match(/tool_uses:\s*(\d+)/);
+  if (m3) meta.toolUses = parseInt(m3[1]);
+  const m4 = text.match(/duration_ms:\s*(\d+)/);
+  if (m4) meta.durationMs = parseInt(m4[1]);
+  return Object.keys(meta).length > 0 ? meta : null;
+}
+
+// Build grouped structure using tool_use_id linking
+function buildGroups() {
+  // Step 1: Classify each turn
+  classified = records.map((r, idx) => ({
+    record: r,
+    idx: idx,
+    type: classifyTurn(r)
+  }));
+
+  // Step 2: Index all Task tool calls from main-agent turns
+  // key: tool_use_id → { turnIdx, subagentType, description, prompt, model }
+  const taskCallIndex = {};
+  classified.forEach(c => {
+    if (c.type !== 'main') return;
+    findTaskCalls(c.record).forEach(call => {
+      if (call.toolUseId) {
+        taskCallIndex[call.toolUseId] = { ...call, callerIdx: c.idx };
+      }
+    });
+  });
+
+  // Step 3: Find matching tool_results in main-agent turns (the resume turn)
+  // key: tool_use_id → { resumeIdx, metadata }
+  const taskResultIndex = {};
+  classified.forEach(c => {
+    if (c.type !== 'main') return;
+    for (const id in taskCallIndex) {
+      const result = findTaskResult(c.record, id);
+      if (result) {
+        taskResultIndex[id] = { resumeIdx: c.idx, ...result };
+      }
+    }
+  });
+
+  // Step 4: Build groups with proper linking (handles interleaved parallel agents)
+  const groups = [];
+  let i = 0;
+
+  while (i < classified.length) {
+    const c = classified[i];
+    if (c.type === 'subagent') {
+      // Collect ALL consecutive sub-agent turns
+      const subRange = [];
+      while (i < classified.length && classified[i].type === 'subagent') {
+        subRange.push(classified[i]);
+        i++;
+      }
+
+      // Split interleaved turns into separate chains using tool_use_id linking
+      const chains = splitSubagentChains(subRange);
+
+      // Find the preceding main-agent turn with Task calls
+      let parentMainIdx = -1;
+      for (let j = groups.length - 1; j >= 0; j--) {
+        if (groups[j].type === 'single' && groups[j].items[0].type === 'main') {
+          parentMainIdx = j;
+          break;
+        }
+      }
+      const parentCalls = parentMainIdx >= 0 ? findTaskCalls(groups[parentMainIdx].items[0].record) : [];
+
+      // Match each chain to a Task call by prompt text similarity
+      chains.forEach(chain => {
+        let matchedId = null;
+        let taskInfo = null;
+        let resultInfo = null;
+
+        // Gather all user-message text across the chain for matching
+        let chainText = '';
+        for (const ct of chain) {
+          for (const msg of (ct.record.new_messages || [])) {
+            if (msg.role === 'user') chainText += ' ' + extractDeepText(msg.content);
+          }
+          // Also check system_prompt for task-specific instructions
+          chainText += ' ' + (ct.record.system_prompt || '');
+        }
+        const firstText = chainText;
+
+        // Score each unmatched Task call by overlap with the chain's first message
+        let bestCall = null;
+        let bestScore = -1;
+        for (const call of parentCalls) {
+          if (usedTaskIds.has(call.toolUseId)) continue;
+          // Simple match: check if description or prompt words appear in the first message
+          const words = (call.description + ' ' + call.prompt).toLowerCase().split(/\s+/).filter(w => w.length > 4);
+          const score = words.filter(w => firstText.toLowerCase().includes(w)).length;
+          if (score > bestScore) { bestScore = score; bestCall = call; }
+        }
+
+        // Fall back to first unmatched if no good match
+        if (!bestCall) {
+          for (const call of parentCalls) {
+            if (!usedTaskIds.has(call.toolUseId)) { bestCall = call; break; }
+          }
+        }
+
+        if (bestCall) {
+          matchedId = bestCall.toolUseId;
+          taskInfo = bestCall;
+          resultInfo = taskResultIndex[matchedId] || null;
+          usedTaskIds.add(matchedId);
+        }
+
+        groups.push({
+          type: 'subagent-group',
+          items: chain,
+          toolUseId: matchedId,
+          taskInfo: taskInfo,
+          resultInfo: resultInfo
+        });
+      });
+    } else {
+      groups.push({ type: 'single', items: [c] });
+      i++;
+    }
+  }
+
+  return groups;
+}
+
+// Split interleaved subagent turns into separate chains using tool_use_id linking.
+// Each chain = one agent session. Uses union-find on emitted/consumed tool_use_ids.
+function splitSubagentChains(subTurns) {
+  if (subTurns.length <= 1) return [subTurns];
+
+  // Build emit map: tool_use_id → index in subTurns array
+  const emitMap = {};
+  subTurns.forEach((c, si) => {
+    (c.record.assistant_content || []).forEach(block => {
+      if (block.type === 'tool_use' && block.id) {
+        emitMap[block.id] = si;
+      }
+    });
+  });
+
+  // Union-find
+  const parent = subTurns.map((_, idx) => idx);
+  function find(x) {
+    while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; }
+    return x;
+  }
+  function unite(a, b) { parent[find(a)] = find(b); }
+
+  // Link turns: if turn Y consumes a tool_use_id emitted by turn X, they're in the same chain
+  subTurns.forEach((c, si) => {
+    (c.record.new_messages || []).forEach(msg => {
+      if (msg.role !== 'user' || !Array.isArray(msg.content)) return;
+      msg.content.forEach(block => {
+        if (block.type === 'tool_result' && block.tool_use_id) {
+          const emitterIdx = emitMap[block.tool_use_id];
+          if (emitterIdx !== undefined && emitterIdx !== si) {
+            unite(si, emitterIdx);
+          }
+        }
+      });
+    });
+  });
+
+  // Group by root
+  const chainMap = {};
+  subTurns.forEach((c, si) => {
+    const root = find(si);
+    if (!chainMap[root]) chainMap[root] = [];
+    chainMap[root].push(c);
+  });
+
+  // Return chains sorted by first turn's record index
+  return Object.values(chainMap).sort((a, b) => a[0].idx - b[0].idx);
+}
+
+// Track which Task tool_use_ids have been matched to sub-agent groups
+let usedTaskIds = new Set();
+
+// ─── File loading ───
+const dropZone = document.getElementById('drop-zone');
+const fileInput = document.getElementById('file-input');
+
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('drag-over'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('drag-over'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('drag-over');
+  if (e.dataTransfer.files.length) loadFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', e => { if (e.target.files.length) loadFile(e.target.files[0]); });
+
+function loadNew() { fileInput.value = ''; fileInput.click(); }
+
+function loadFile(file) {
+  const reader = new FileReader();
+  reader.onload = e => {
+    const text = e.target.result;
+    records = text.trim().split('\n').map((line, i) => {
+      try { return JSON.parse(line); }
+      catch(err) { console.warn(`Line ${i+1} parse error:`, err); return null; }
+    }).filter(Boolean);
+    prevSystemPrompt = null;
+    document.getElementById('landing').style.display = 'none';
+    document.getElementById('app').style.display = 'block';
+    document.getElementById('file-name').textContent = file.name;
+    renderAll();
+  };
+  reader.readAsText(file);
+}
+
+// ─── Render ───
+function renderAll() {
+  usedTaskIds = new Set();
+  const groups = buildGroups();
+  renderStats();
+  renderChart();
+  renderTurns(groups);
+  renderArtifactFilterButtons();
+}
+
+function renderStats() {
+  let totalInput = 0, totalOutput = 0, totalCache = 0;
+  const models = new Set();
+  const typeCounts = { topic: 0, main: 0, subagent: 0, suggestion: 0 };
+  classified.forEach(c => {
+    const u = c.record.usage || {};
+    totalInput += u.input_tokens || 0;
+    totalOutput += u.output_tokens || 0;
+    totalCache += u.cache_read_input_tokens || 0;
+    if (c.record.model) models.add(c.record.model);
+    typeCounts[c.type]++;
+  });
+
+  // Check if first record has a task name
+  const taskName = records.length > 0 ? (records[0].task_name || '') : '';
+
+  // Artifact counts
+  const artifactCounts = {};
+  classified.forEach(c => {
+    detectArtifacts(c.record).forEach(a => { artifactCounts[a.type] = (artifactCounts[a.type] || 0) + 1; });
+  });
+  const artifactEntries = [
+    { type: 'skill', label: 'skills', color: 'var(--artifact-skill)' },
+    { type: 'rule', label: 'rules', color: 'var(--artifact-rule)' },
+    { type: 'plan', label: 'plans', color: 'var(--artifact-plan)' },
+    { type: 'hook', label: 'hooks', color: 'var(--artifact-hook)' },
+    { type: 'agent', label: 'agents', color: 'var(--artifact-agent)' },
+    { type: 'claudemd', label: 'CLAUDE.md', color: 'var(--artifact-claudemd)' },
+    { type: 'settings', label: 'settings', color: 'var(--artifact-settings)' }
+  ].filter(a => artifactCounts[a.type]);
+  const artifactSummary = artifactEntries.map(a =>
+    `<span style="color:${a.color}">${a.label}: <span class="stat-val">${artifactCounts[a.type]}</span></span>`
+  ).join('');
+
+  document.getElementById('stats').innerHTML = `
+    ${taskName ? `<span style="color:var(--accent);font-weight:600;">${esc(taskName)}</span>` : ''}
+    <span><span class="stat-val">${records.length}</span> turns</span>
+    <span>main: <span class="stat-val">${typeCounts.main}</span></span>
+    <span>sub: <span class="stat-val">${typeCounts.subagent}</span></span>
+    <span>in: <span class="stat-val">${fmtNum(totalInput)}</span></span>
+    <span>out: <span class="stat-val">${fmtNum(totalOutput)}</span></span>
+    ${totalCache ? `<span>cached: <span class="stat-val">${fmtNum(totalCache)}</span></span>` : ''}
+    ${artifactSummary}
+  `;
+}
+
+function renderChart() {
+  const container = document.getElementById('token-chart');
+  container.innerHTML = '';
+
+  const maxTokens = Math.max(...records.map(r => {
+    const u = r.usage || {};
+    return (u.input_tokens || 0) + (u.output_tokens || 0);
+  }), 1);
+
+  classified.forEach((c, i) => {
+    const r = c.record;
+    const u = r.usage || {};
+    const inp = u.input_tokens || 0;
+    const out = u.output_tokens || 0;
+    const cache = u.cache_read_input_tokens || 0;
+
+    const group = document.createElement('div');
+    group.className = `chart-bar-group type-${c.type}`;
+    group.onclick = () => scrollToTurn(i);
+
+    const inputH = Math.max(1, (inp / maxTokens) * 70);
+    const outputH = Math.max(1, (out / maxTokens) * 70);
+
+    const typeLabel = c.type === 'topic' ? ' [topic]' : c.type === 'suggestion' ? ' [suggest]' : c.type === 'subagent' ? ' [sub]' : '';
+
+    group.innerHTML = `
+      <div class="chart-tooltip">
+        T${r.turn || i+1}${typeLabel}: ${fmtNum(inp)} in / ${fmtNum(out)} out${cache ? ` / ${fmtNum(cache)} cached` : ''}
+      </div>
+      <div class="chart-bar input" style="height:${inputH}px"></div>
+      <div class="chart-bar output" style="height:${outputH}px"></div>
+      ${cache ? `<div class="chart-bar cache" style="height:${Math.max(1, (cache / maxTokens) * 70)}px"></div>` : ''}
+      <span class="chart-label">${r.turn || i+1}</span>
+    `;
+
+    container.appendChild(group);
+  });
+}
+
+function renderTurns(groups) {
+  const container = document.getElementById('turns');
+  container.innerHTML = '';
+  prevSystemPrompt = null;
+  let lastType = null;
+
+  groups.forEach(group => {
+    if (group.type === 'single') {
+      const c = group.items[0];
+      // Add phase label when type changes
+      if (c.type !== lastType && c.type !== 'subagent') {
+        const label = createPhaseLabel(c.type, c.record);
+        container.appendChild(label);
+      }
+      const card = createTurnCard(c.record, c.idx, c.type);
+      container.appendChild(card);
+      lastType = c.type;
+    } else if (group.type === 'subagent-group') {
+      const subGroup = createSubagentGroup(group.items, group.taskInfo, group.toolUseId, group.resultInfo);
+      container.appendChild(subGroup);
+      lastType = 'subagent';
+    }
+  });
+}
+
+function createPhaseLabel(type, record) {
+  const label = document.createElement('div');
+  label.className = 'phase-label';
+
+  const colorMap = {
+    topic: 'var(--type-topic)',
+    main: 'var(--type-main)',
+    suggestion: 'var(--type-suggestion)'
+  };
+
+  const textMap = {
+    topic: 'Topic Detection',
+    main: 'Main Agent',
+    suggestion: 'Suggestion Mode'
+  };
+
+  label.innerHTML = `
+    <span class="phase-dot" style="background:${colorMap[type] || 'var(--text-muted)'}"></span>
+    ${textMap[type] || type}
+  `;
+  return label;
+}
+
+function createSubagentGroup(items, taskInfo, toolUseId, resultInfo) {
+  const wrapper = document.createElement('div');
+
+  // Phase label with sub-agent type
+  const label = document.createElement('div');
+  label.className = 'phase-label';
+  const typeStr = taskInfo ? taskInfo.subagentType : 'unknown';
+  const modelReq = taskInfo && taskInfo.model ? ` (${taskInfo.model})` : '';
+  label.innerHTML = `<span class="phase-dot" style="background:var(--type-subagent)"></span> Sub-Agent: ${esc(typeStr)}${modelReq}`;
+  wrapper.appendChild(label);
+
+  const group = document.createElement('div');
+  group.className = 'subagent-group expanded';
+  group.dataset.groupId = toolUseId || ('sub-' + items[0].idx);
+
+  // Compute stats from the actual turns
+  const totalOut = items.reduce((s, c) => s + ((c.record.usage || {}).output_tokens || 0), 0);
+  const model = shortModel(items[0].record.model || '');
+  const toolCalls = items.reduce((s, c) => {
+    return s + (c.record.assistant_content || []).filter(b => b.type === 'tool_use').length;
+  }, 0);
+
+  // Use metadata from tool_result if available (more accurate — includes totals)
+  const meta = resultInfo ? resultInfo.metadata : null;
+
+  // Build header summary
+  let summaryParts = [`${model}`, `${items.length} turns`];
+  if (meta && meta.toolUses) {
+    summaryParts.push(`${meta.toolUses} tool calls`);
+  } else {
+    summaryParts.push(`${toolCalls} tool calls`);
+  }
+  if (meta && meta.totalTokens) {
+    summaryParts.push(`${fmtNum(meta.totalTokens)} total tokens`);
+  } else {
+    summaryParts.push(`${fmtNum(totalOut)} output tokens`);
+  }
+  if (meta && meta.durationMs) {
+    const secs = (meta.durationMs / 1000).toFixed(1);
+    summaryParts.push(`${secs}s`);
+  }
+
+  const header = document.createElement('div');
+  header.className = 'subagent-group-header';
+  header.innerHTML = `
+    <span class="chevron">&#9654;</span>
+    <span>${summaryParts.join(' &mdash; ')}</span>
+  `;
+  if (toolUseId) {
+    const idTag = document.createElement('span');
+    idTag.style.cssText = 'font-size:10px;color:var(--text-muted);margin-left:8px;font-family:inherit;';
+    idTag.textContent = toolUseId.substring(0, 20) + '...';
+    idTag.title = toolUseId;
+    header.querySelector('span:last-child').appendChild(idTag);
+  }
+  header.onclick = () => {
+    group.classList.toggle('collapsed');
+    group.classList.toggle('expanded');
+  };
+
+  group.appendChild(header);
+
+  // Show the task prompt as a collapsible detail
+  if (taskInfo && taskInfo.prompt) {
+    const promptDetail = document.createElement('details');
+    promptDetail.style.cssText = 'padding:0 0 8px;font-size:12px;';
+    const summary = document.createElement('summary');
+    summary.style.cssText = 'cursor:pointer;color:var(--type-subagent);font-size:11px;padding:4px 0;';
+    summary.textContent = `Task prompt: "${taskInfo.description || 'no description'}"`;
+    promptDetail.appendChild(summary);
+    const promptContent = document.createElement('div');
+    promptContent.className = 'msg-content';
+    promptContent.style.cssText = 'margin-top:6px;padding:8px 12px;background:var(--bg-code);border-radius:6px;font-size:12px;border:1px solid var(--border);';
+    promptContent.textContent = taskInfo.prompt;
+    promptDetail.appendChild(promptContent);
+    group.appendChild(promptDetail);
+  }
+
+  const turnsContainer = document.createElement('div');
+  turnsContainer.className = 'subagent-turns';
+
+  items.forEach(c => {
+    const card = createTurnCard(c.record, c.idx, c.type, typeStr);
+    turnsContainer.appendChild(card);
+  });
+
+  group.appendChild(turnsContainer);
+  wrapper.appendChild(group);
+  return wrapper;
+}
+
+// ─── Artifact detection ───
+
+// Deep text extractor: recurses into tool_result content, text blocks, strings
+function extractDeepText(content) {
+  if (!content) return '';
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content.map(b => {
+      if (typeof b === 'string') return b;
+      if (!b || typeof b !== 'object') return '';
+      if (b.type === 'text') return b.text || '';
+      if (b.type === 'tool_result') return extractDeepText(b.content);
+      return '';
+    }).join(' ');
+  }
+  if (typeof content === 'object' && content.type === 'text') return content.text || '';
+  return String(content);
+}
+
+function detectArtifacts(record) {
+  if (record._artifacts) return record._artifacts;
+  const artifacts = [];
+  const seen = new Set();
+
+  function add(type, label, detail, section) {
+    const key = type + ':' + label;
+    if (seen.has(key)) return;
+    seen.add(key);
+    artifacts.push({ type: type, label: label, detail: detail, section: section });
+  }
+
+  const folderToType = { skills: 'skill', rules: 'rule', hooks: 'hook', agents: 'agent', plans: 'plan' };
+  const artifactPathRe = /\.claude\/(skills|rules|hooks|agents|plans)\/(.+?)(?:\/SKILL\.md)?$/;
+  const settingsRe = /\.claude\/(settings(?:\.local)?\.json)$/;
+
+  // ─── Source 1: tool_use file_path targeting .claude/ ───
+  (record.assistant_content || []).forEach(block => {
+    if (block.type !== 'tool_use') return;
+    const fp = (block.input || {}).file_path;
+    if (!fp || fp.indexOf('.claude/') === -1) return;
+    const tool = block.name || '?';
+
+    const m = fp.match(artifactPathRe);
+    if (m) {
+      const atype = folderToType[m[1]] || m[1];
+      add(atype, m[2], tool + ': .claude/' + m[1] + '/' + m[2], 'Assistant Response');
+    }
+
+    const ms = fp.match(settingsRe);
+    if (ms) {
+      add('settings', ms[1], tool + ': .claude/' + ms[1], 'Assistant Response');
+    }
+  });
+
+  // ─── Source 2: framework injections in new_messages ───
+  const newMsgs = record.new_messages || [];
+  const allMsgText = newMsgs.map(msg => extractDeepText(msg.content)).join('\n');
+
+  // Rules: "Contents of .../.claude/rules/X.md:"
+  const ruleRe = /Contents of [^\n]*\.claude\/rules\/([^\n:]+)/g;
+  let match;
+  while ((match = ruleRe.exec(allMsgText)) !== null) {
+    add('rule', match[1].replace(/:$/, ''), 'Injected: .claude/rules/' + match[1], 'Messages');
+  }
+
+  // CLAUDE.md: "Contents of .../CLAUDE.md"
+  if (/Contents of [^\n]*CLAUDE\.md/.test(allMsgText)) {
+    add('claudemd', 'CLAUDE.md', 'CLAUDE.md injected into context', 'Messages');
+  }
+
+  // Plan mode: "Plan mode is active" + plan file path
+  if (allMsgText.includes('Plan mode is active') || allMsgText.includes('plan mode is active')) {
+    const pm = allMsgText.match(/\.claude\/plans\/([^\s\n"]+)/);
+    add('plan', pm ? pm[1] : 'active', 'Plan mode: ' + (pm ? pm[1] : 'active'), 'Messages');
+  }
+
+  record._artifacts = artifacts;
+  return artifacts;
+}
+
+function renderArtifactBadges(artifacts) {
+  if (!artifacts || artifacts.length === 0) return '';
+  const typeLabels = { skill: 'SKILL', rule: 'RULE', hook: 'HOOK', agent: 'AGENT', plan: 'PLAN', settings: 'SETTINGS', claudemd: 'CLAUDE.MD' };
+  return '<span class="artifact-badges">' + artifacts.map(a =>
+    '<span class="artifact-badge ' + a.type + '" title="' + esc(a.detail) + '" data-section="' + esc(a.section) + '" onclick="event.stopPropagation(); scrollToArtifactSection(this)">' +
+    (typeLabels[a.type] || a.type.toUpperCase()) + ': ' + esc(a.label) + '</span>'
+  ).join('') + '</span>';
+}
+
+function scrollToArtifactSection(badgeEl) {
+  const card = badgeEl.closest('.turn-card');
+  if (!card) return;
+  if (!card.classList.contains('expanded')) {
+    card.classList.add('expanded');
+  }
+  const sectionName = badgeEl.dataset.section;
+  const sections = card.querySelectorAll('.section');
+  for (const section of sections) {
+    const header = section.querySelector('.section-header');
+    if (header && header.textContent.includes(sectionName)) {
+      if (!section.classList.contains('expanded')) {
+        header.click();
+      }
+      setTimeout(() => section.scrollIntoView({ behavior: 'smooth', block: 'start' }), 100);
+      return;
+    }
+  }
+}
+
+function createTurnCard(r, idx, type, subagentType) {
+  const card = document.createElement('div');
+  card.className = `turn-card type-${type}`;
+  card.id = `turn-${idx}`;
+
+  const turn = r.turn || idx + 1;
+  const model = r.model || '';
+  const u = r.usage || {};
+  const stop = r.stop_reason || '';
+  const time = r.timestamp_local || '';
+  const preview = getPreview(r, type);
+  const artifacts = detectArtifacts(r);
+
+  card.dataset.artifacts = artifacts.map(a => a.type).join(',');
+
+  const header = document.createElement('div');
+  header.className = 'turn-header';
+  header.onclick = () => card.classList.toggle('expanded');
+
+  const modelClass = model.includes('opus') ? 'opus' : model.includes('sonnet') ? 'sonnet' : model.includes('haiku') ? 'haiku' : '';
+
+  const typeLabels = {
+    topic: 'TOPIC',
+    main: 'MAIN',
+    subagent: subagentType ? `SUB:${subagentType}` : 'SUB',
+    suggestion: 'SUGGEST'
+  };
+
+  header.innerHTML = `
+    <span class="turn-number">#${turn}</span>
+    <span class="turn-type-badge ${type}">${typeLabels[type]}</span>
+    ${renderArtifactBadges(artifacts)}
+    <span class="turn-model ${modelClass}">${shortModel(model)}</span>
+    <span class="turn-preview">${esc(preview)}</span>
+    <span class="turn-tokens">
+      <span class="in">${fmtNum(u.input_tokens || 0)} in</span>
+      <span class="out">${fmtNum(u.output_tokens || 0)} out</span>
+      ${u.cache_read_input_tokens ? `<span class="cached">${fmtNum(u.cache_read_input_tokens)} cache</span>` : ''}
+    </span>
+    ${stop && stop !== 'end_turn' ? `<span class="turn-stop ${stop}">${stop}</span>` : ''}
+    <span class="turn-time">${time}</span>
+    <span class="turn-chevron">&#9654;</span>
+  `;
+
+  const body = document.createElement('div');
+  body.className = 'turn-body';
+
+  // Context compressed warning
+  if (r.context_compressed) {
+    const warn = document.createElement('div');
+    warn.className = 'context-compressed';
+    warn.textContent = '\u26A0 Context compressed — message history was rewritten/shortened by Claude Code';
+    body.appendChild(warn);
+  }
+
+  // System prompt section
+  const sysPrompt = r.system_prompt;
+  if (sysPrompt) {
+    const changed = prevSystemPrompt !== null && prevSystemPrompt !== sysPrompt;
+    const isFirst = prevSystemPrompt === null;
+    const sysSection = createSection(
+      `System Prompt${changed ? '' : ''}`,
+      changed ? '<span class="changed">CHANGED</span>' : (isFirst ? `<span class="badge">${fmtNum(sysPrompt.length)} chars</span>` : `<span class="badge">unchanged</span>`),
+      () => {
+        const content = document.createElement('div');
+        if (changed && prevSystemPrompt) {
+          content.appendChild(renderDiff(prevSystemPrompt, sysPrompt));
+          const full = document.createElement('details');
+          full.style.marginTop = '12px';
+          full.innerHTML = `<summary style="cursor:pointer;color:var(--text-dim);font-size:11px;">Show full prompt</summary>`;
+          const pre = document.createElement('div');
+          pre.className = 'msg-content';
+          pre.textContent = sysPrompt;
+          full.appendChild(pre);
+          content.appendChild(full);
+        } else {
+          const pre = document.createElement('div');
+          pre.className = 'msg-content';
+          pre.textContent = sysPrompt;
+          content.appendChild(pre);
+        }
+        return content;
+      },
+      false
+    );
+    body.appendChild(sysSection);
+    prevSystemPrompt = sysPrompt;
+  }
+
+  // Tools section
+  if (r.tools && r.tools.length > 0) {
+    const toolsSection = createSection(
+      'Tools',
+      `<span class="badge">${r.tools.length} tools</span>`,
+      () => renderToolsGrid(r.tools),
+      false
+    );
+    body.appendChild(toolsSection);
+  }
+
+  // API Request Structure section
+  if (r.messages_total > 0) {
+    const structSection = createSection(
+      'API Request Structure',
+      `<span class="badge">${r.messages_total} messages</span>`,
+      () => buildRequestStructure(idx),
+      false
+    );
+    body.appendChild(structSection);
+  }
+
+  // Messages section
+  const allNewMsgs = r.new_messages || [];
+  if (allNewMsgs.length > 0) {
+    const msgSection = createSection(
+      'Messages',
+      `<span class="badge">${allNewMsgs.length} new (${r.messages_total} total)</span>`,
+      () => renderMessages(allNewMsgs),
+      true
+    );
+    body.appendChild(msgSection);
+  }
+
+  // Assistant response section
+  const assistantContent = r.assistant_content || [];
+  if (assistantContent.length > 0) {
+    const asstSection = createSection(
+      'Assistant Response',
+      stop && stop !== 'end_turn' ? `<span class="badge">${stop}</span>` : '',
+      () => renderAssistantContent(assistantContent),
+      true
+    );
+    body.appendChild(asstSection);
+  }
+
+  // HTTP Debug Details section (collapsed, at the bottom)
+  const hasDebug = r.request_params || r.request_headers || r.response_headers;
+  if (hasDebug) {
+    const debugSection = createSection(
+      'HTTP Details',
+      '<span class="badge">debug</span>',
+      () => renderHttpDebug(r),
+      false
+    );
+    body.appendChild(debugSection);
+  }
+
+  card.appendChild(header);
+  card.appendChild(body);
+  return card;
+}
+
+// ─── Sections ───
+function createSection(title, badge, contentFn, startExpanded) {
+  const section = document.createElement('div');
+  section.className = 'section' + (startExpanded ? ' expanded' : '');
+
+  const header = document.createElement('div');
+  header.className = 'section-header';
+  header.innerHTML = `<span class="chevron">&#9654;</span> ${title} ${badge || ''}`;
+  header.onclick = () => {
+    section.classList.toggle('expanded');
+    if (section.classList.contains('expanded') && !section._rendered) {
+      section._rendered = true;
+      const bodyEl = section.querySelector('.section-body');
+      const content = contentFn();
+      if (content instanceof Node) bodyEl.appendChild(content);
+      else bodyEl.innerHTML = content;
+    }
+  };
+
+  const body = document.createElement('div');
+  body.className = 'section-body';
+
+  section.appendChild(header);
+  section.appendChild(body);
+
+  if (startExpanded) {
+    section._rendered = true;
+    const content = contentFn();
+    if (content instanceof Node) body.appendChild(content);
+    else body.innerHTML = content;
+  }
+
+  return section;
+}
+
+// ─── HTTP Debug Details ───
+function renderHttpDebug(r) {
+  const container = document.createElement('div');
+  container.className = 'http-debug-group';
+
+  function addGroup(title, data) {
+    if (!data || Object.keys(data).length === 0) return;
+    const h = document.createElement('h4');
+    h.textContent = title;
+    container.appendChild(h);
+
+    const table = document.createElement('table');
+    table.className = 'http-debug-table';
+    for (const [key, val] of Object.entries(data)) {
+      const tr = document.createElement('tr');
+      const tdKey = document.createElement('td');
+      tdKey.className = 'hd-key';
+      tdKey.textContent = key;
+      const tdVal = document.createElement('td');
+
+      if (typeof val === 'object' && val !== null) {
+        tdVal.className = 'hd-val complex';
+        tdVal.textContent = '{...}';
+        const jsonDiv = document.createElement('div');
+        jsonDiv.className = 'http-debug-json';
+        jsonDiv.textContent = JSON.stringify(val, null, 2);
+        tdVal.onclick = () => jsonDiv.classList.toggle('visible');
+        tr.appendChild(tdKey);
+        tr.appendChild(tdVal);
+        table.appendChild(tr);
+        // json expand row
+        const tr2 = document.createElement('tr');
+        const td2 = document.createElement('td');
+        td2.colSpan = 2;
+        td2.appendChild(jsonDiv);
+        tr2.appendChild(td2);
+        table.appendChild(tr2);
+      } else {
+        tdVal.className = 'hd-val';
+        tdVal.textContent = String(val);
+        tr.appendChild(tdKey);
+        tr.appendChild(tdVal);
+        table.appendChild(tr);
+      }
+    }
+    container.appendChild(table);
+  }
+
+  addGroup('Request Params', r.request_params);
+  addGroup('Request Headers', r.request_headers);
+  addGroup('Response Headers', r.response_headers);
+
+  return container;
+}
+
+// ─── API Request Structure ───
+function summarizeMsgContent(msg) {
+  const content = msg.content;
+  if (typeof content === 'string') return content.slice(0, 80);
+  if (!Array.isArray(content)) return String(content || '').slice(0, 80);
+  const parts = [];
+  let textCount = 0, toolUseCount = 0, toolResultCount = 0, thinkingCount = 0;
+  let firstText = '';
+  for (const b of content) {
+    if (typeof b === 'string') { if (!firstText) firstText = b; textCount++; }
+    else if (b.type === 'text') { if (!firstText) firstText = (b.text || '').replace(/<system-reminder>[\s\S]*?<\/system-reminder>\s*/g, '').trim(); textCount++; }
+    else if (b.type === 'tool_use') toolUseCount++;
+    else if (b.type === 'tool_result') toolResultCount++;
+    else if (b.type === 'thinking') thinkingCount++;
+  }
+  if (thinkingCount) parts.push('thinking');
+  if (textCount) parts.push('text');
+  if (toolUseCount) parts.push(toolUseCount + '\u00d7 tool_use');
+  if (toolResultCount) parts.push(toolResultCount + '\u00d7 tool_result');
+  const structure = parts.join(' + ');
+  // For user text messages, show a preview
+  if (msg.role === 'user' && firstText && !toolResultCount) {
+    return firstText.slice(0, 70).replace(/\n/g, ' ');
+  }
+  if (msg.role === 'user' && toolResultCount) return structure;
+  if (msg.role === 'assistant') return structure + (firstText ? ' \u2014 ' + firstText.slice(0, 50).replace(/\n/g, ' ') : '');
+  return structure || '(empty)';
+}
+
+function buildRequestStructure(idx) {
+  const r = records[idx];
+  const total = r.messages_total || 0;
+  const newStart = r.messages_new_start || 0;
+  const newMsgs = r.new_messages || [];
+  const toolCount = (r.tools || []).length;
+
+  const container = document.createElement('div');
+  container.className = 'api-structure';
+
+  // Top line: system + tools
+  const top = document.createElement('div');
+  top.className = 'api-structure-top';
+  top.textContent = 'system_prompt \u00b7 tools (' + toolCount + ') \u00b7 ' + total + ' messages:';
+  container.appendChild(top);
+
+  // Reconstruct old messages from previous turns
+  const oldMsgs = [];
+  if (newStart > 0) {
+    for (let p = 0; p < idx; p++) {
+      const pr = records[p];
+      for (const m of (pr.new_messages || [])) {
+        oldMsgs.push({ msg: m, fromTurn: pr.turn || p + 1 });
+      }
+    }
+    // Also include assistant_content from previous turns as assistant messages
+    // But only if they appear as messages in the conversation (they get replayed)
+    // The old messages from prior new_messages already include these replayed assistant msgs
+  }
+
+  // Render old messages (before newStart) — use reconstructed data
+  const oldToShow = oldMsgs.slice(0, newStart); // cap at newStart
+  for (let i = 0; i < newStart; i++) {
+    const row = document.createElement('div');
+    row.className = 'api-structure-row is-old';
+    if (i < oldToShow.length) {
+      const om = oldToShow[i];
+      row.innerHTML =
+        '<span class="api-structure-idx">[' + i + ']</span>' +
+        '<span class="api-structure-role ' + esc(om.msg.role) + '">' + esc(om.msg.role) + '</span>' +
+        '<span class="api-structure-summary">' + esc(summarizeMsgContent(om.msg)) + '</span>' +
+        '<span class="api-structure-origin">\u2190 turn ' + om.fromTurn + '</span>';
+    } else {
+      row.innerHTML =
+        '<span class="api-structure-idx">[' + i + ']</span>' +
+        '<span class="api-structure-role">...</span>' +
+        '<span class="api-structure-summary">(captured in earlier turn)</span>';
+    }
+    container.appendChild(row);
+  }
+
+  // Render new messages
+  for (let i = 0; i < newMsgs.length; i++) {
+    const globalIdx = newStart + i;
+    const m = newMsgs[i];
+    const row = document.createElement('div');
+    row.className = 'api-structure-row is-new';
+    row.innerHTML =
+      '<span class="api-structure-idx">[' + globalIdx + ']</span>' +
+      '<span class="api-structure-role ' + esc(m.role) + '">' + esc(m.role) + '</span>' +
+      '<span class="api-structure-summary">' + esc(summarizeMsgContent(m)) + '</span>' +
+      '<span class="api-structure-new-marker">NEW</span>';
+    container.appendChild(row);
+  }
+
+  // Footer: response
+  const footer = document.createElement('div');
+  footer.className = 'api-structure-footer';
+  const ac = r.assistant_content || [];
+  const respParts = [];
+  let respTextCount = 0, respToolCount = 0, respThinkCount = 0;
+  for (const b of ac) {
+    if (b.type === 'text') respTextCount++;
+    else if (b.type === 'tool_use') respToolCount++;
+    else if (b.type === 'thinking') respThinkCount++;
+  }
+  if (respThinkCount) respParts.push('thinking');
+  if (respTextCount) respParts.push('text');
+  if (respToolCount) respParts.push(respToolCount + '\u00d7 tool_use');
+  footer.textContent = '\u2192 response: ' + (respParts.join(' + ') || '(empty)') +
+    (r.stop_reason ? ' [' + r.stop_reason + ']' : '');
+  container.appendChild(footer);
+
+  return container;
+}
+
+// ─── Render messages ───
+function renderMessages(messages) {
+  const container = document.createElement('div');
+  messages.forEach(msg => {
+    const role = msg.role || 'unknown';
+    const content = msg.content;
+    if (role === 'user') renderUserContent(container, content);
+    else if (role === 'assistant') renderAssistantContentBlocks(container, content, true);
+  });
+  return container;
+}
+
+function renderUserContent(container, content) {
+  if (typeof content === 'string') {
+    container.appendChild(createMsgBlock('user', 'User', content));
+    return;
+  }
+  if (!Array.isArray(content)) {
+    container.appendChild(createMsgBlock('user', 'User', String(content)));
+    return;
+  }
+  content.forEach(block => {
+    if (typeof block === 'string') {
+      container.appendChild(createMsgBlock('user', 'User', block));
+    } else if (block.type === 'text') {
+      container.appendChild(createMsgBlock('user', 'User', block.text || ''));
+    } else if (block.type === 'tool_result') {
+      const inner = extractInnerText(block.content);
+      const isErr = block.is_error;
+      const cls = isErr ? 'error' : 'tool-result';
+      const label = isErr ? 'Tool Error' : 'Tool Result';
+      container.appendChild(createMsgBlock(cls, label, inner, block.tool_use_id || ''));
+    }
+  });
+}
+
+function renderAssistantContent(contentBlocks) {
+  const container = document.createElement('div');
+  renderAssistantContentBlocks(container, contentBlocks, false);
+  return container;
+}
+
+function renderAssistantContentBlocks(container, content, isPrevious) {
+  if (!Array.isArray(content)) {
+    if (typeof content === 'string' && content) {
+      container.appendChild(createMsgBlock('assistant', isPrevious ? 'Previous Assistant' : 'Assistant', content));
+    }
+    return;
+  }
+  content.forEach(block => {
+    if (block.type === 'text') {
+      container.appendChild(createMsgBlock('assistant', isPrevious ? 'Previous Assistant' : 'Assistant', block.text || ''));
+    } else if (block.type === 'tool_use') {
+      const inp = block.input;
+      const inputStr = typeof inp === 'object' ? JSON.stringify(inp, null, 2) : String(inp || '');
+      container.appendChild(createMsgBlock('tool-call', 'Tool Call', inputStr, block.name || ''));
+    } else if (block.type === 'thinking') {
+      container.appendChild(createMsgBlock('thinking', 'Thinking', block.thinking || ''));
+    }
+  });
+}
+
+function createMsgBlock(cls, label, text, extra) {
+  const block = document.createElement('div');
+  block.className = `msg-block ${cls}`;
+
+  const labelEl = document.createElement('div');
+  labelEl.className = 'msg-label';
+  labelEl.innerHTML = label + (extra ? ` <span class="tool-name">${esc(extra)}</span>` : '');
+  block.appendChild(labelEl);
+
+  const contentEl = document.createElement('div');
+  contentEl.className = 'msg-content';
+
+  const TRUNCATE_LEN = 5000;
+  if (text.length > TRUNCATE_LEN) {
+    contentEl.textContent = text.substring(0, TRUNCATE_LEN);
+    contentEl.classList.add('truncated');
+    block.appendChild(contentEl);
+    const btn = document.createElement('button');
+    btn.className = 'show-more-btn';
+    btn.textContent = `Show all (${fmtNum(text.length)} chars)`;
+    btn.onclick = () => { contentEl.textContent = text; contentEl.classList.remove('truncated'); btn.remove(); };
+    block.appendChild(btn);
+  } else {
+    contentEl.textContent = text;
+    block.appendChild(contentEl);
+  }
+
+  return block;
+}
+
+// ─── Tools grid ───
+function renderToolsGrid(tools) {
+  const container = document.createElement('div');
+  const grid = document.createElement('div');
+  grid.className = 'tools-grid';
+
+  const detail = document.createElement('div');
+  detail.className = 'tool-detail';
+  detail.style.display = 'none';
+
+  tools.forEach(tool => {
+    const tag = document.createElement('span');
+    tag.className = 'tool-tag';
+    tag.textContent = tool.name || '?';
+    tag.onclick = () => {
+      grid.querySelectorAll('.tool-tag').forEach(t => t.classList.remove('active'));
+      tag.classList.add('active');
+      detail.style.display = 'block';
+      detail.innerHTML = '';
+      const name = document.createElement('div');
+      name.className = 'tool-detail-name';
+      name.textContent = tool.name || '?';
+      detail.appendChild(name);
+      if (tool.description) {
+        const desc = document.createElement('div');
+        desc.className = 'tool-detail-desc';
+        desc.textContent = tool.description;
+        detail.appendChild(desc);
+      }
+      if (tool.input_schema) {
+        const schema = document.createElement('div');
+        schema.className = 'tool-detail-schema';
+        schema.textContent = JSON.stringify(tool.input_schema, null, 2);
+        detail.appendChild(schema);
+      }
+    };
+    grid.appendChild(tag);
+  });
+
+  container.appendChild(grid);
+  container.appendChild(detail);
+  return container;
+}
+
+// ─── Diff ───
+function renderDiff(oldText, newText) {
+  const container = document.createElement('div');
+  const oldLines = oldText.split('\n');
+  const newLines = newText.split('\n');
+
+  let diffHtml = '';
+  let changes = 0;
+
+  let prefixLen = 0;
+  while (prefixLen < Math.min(oldLines.length, newLines.length) && oldLines[prefixLen] === newLines[prefixLen]) prefixLen++;
+
+  let suffixLen = 0;
+  while (
+    suffixLen < Math.min(oldLines.length - prefixLen, newLines.length - prefixLen) &&
+    oldLines[oldLines.length - 1 - suffixLen] === newLines[newLines.length - 1 - suffixLen]
+  ) suffixLen++;
+
+  const oldChanged = oldLines.slice(prefixLen, oldLines.length - suffixLen);
+  const newChanged = newLines.slice(prefixLen, newLines.length - suffixLen);
+
+  if (prefixLen > 0) diffHtml += `<div class="diff-line" style="color:var(--text-muted)">... ${prefixLen} unchanged lines ...</div>`;
+  oldChanged.forEach(line => { diffHtml += `<div class="diff-line diff-remove">- ${esc(line)}</div>`; changes++; });
+  newChanged.forEach(line => { diffHtml += `<div class="diff-line diff-add">+ ${esc(line)}</div>`; });
+  if (suffixLen > 0) diffHtml += `<div class="diff-line" style="color:var(--text-muted)">... ${suffixLen} unchanged lines ...</div>`;
+
+  container.innerHTML = `<div style="font-size:12px;color:var(--text-dim);margin-bottom:6px;">${changes} line(s) changed</div>${diffHtml}`;
+  return container;
+}
+
+// ─── Search ───
+function toggleSearch() {
+  const bar = document.getElementById('filter-bar');
+  const btn = document.getElementById('btn-search');
+  bar.classList.toggle('visible');
+  btn.classList.toggle('active');
+  if (bar.classList.contains('visible')) {
+    renderArtifactFilterButtons();
+    document.getElementById('search-input').focus();
+  } else {
+    activeArtifactFilters.clear();
+    document.getElementById('search-input').value = '';
+    applyFilters();
+  }
+}
+
+function applyFilters() {
+  const q = (document.getElementById('search-input').value || '').toLowerCase().trim();
+  const cards = document.querySelectorAll('.turn-card');
+  let visible = 0;
+
+  cards.forEach(card => {
+    const idx = parseInt(card.id.replace('turn-', ''));
+    if (isNaN(idx)) return;
+
+    let show = true;
+
+    // Text search filter
+    if (q) {
+      const r = records[idx];
+      if (!r) { show = false; }
+      else {
+        const haystack = JSON.stringify(r).toLowerCase();
+        if (!haystack.includes(q)) show = false;
+      }
+    }
+
+    // Artifact type filter
+    if (show && activeArtifactFilters.size > 0) {
+      const cardArtifacts = (card.dataset.artifacts || '').split(',').filter(Boolean);
+      const hasMatch = [...activeArtifactFilters].some(f => cardArtifacts.includes(f));
+      if (!hasMatch) show = false;
+    }
+
+    card.style.display = show ? '' : 'none';
+    if (show) visible++;
+  });
+
+  const totalCards = cards.length;
+  document.getElementById('search-count').textContent =
+    (q || activeArtifactFilters.size > 0) ? `${visible}/${totalCards} turns` : '';
+}
+
+function renderArtifactFilterButtons() {
+  const container = document.getElementById('artifact-filters');
+  if (!container) return;
+
+  const counts = {};
+  classified.forEach(c => {
+    detectArtifacts(c.record).forEach(a => { counts[a.type] = (counts[a.type] || 0) + 1; });
+  });
+
+  const types = [
+    { type: 'skill', label: 'Skill' },
+    { type: 'rule', label: 'Rule' },
+    { type: 'plan', label: 'Plan' },
+    { type: 'hook', label: 'Hook' },
+    { type: 'agent', label: 'Agent' },
+    { type: 'claudemd', label: 'CLAUDE.md' },
+    { type: 'settings', label: 'Settings' }
+  ];
+
+  container.innerHTML = types
+    .filter(t => counts[t.type])
+    .map(t =>
+      '<button class="artifact-filter-btn ' + t.type + (activeArtifactFilters.has(t.type) ? ' active' : '') +
+      '" onclick="toggleArtifactFilter(\'' + t.type + '\')">' + t.label +
+      ' <span style="opacity:0.7">' + counts[t.type] + '</span></button>'
+    ).join(' ');
+}
+
+function toggleArtifactFilter(type) {
+  if (activeArtifactFilters.has(type)) {
+    activeArtifactFilters.delete(type);
+  } else {
+    activeArtifactFilters.add(type);
+  }
+  document.querySelectorAll('.artifact-filter-btn').forEach(btn => {
+    const isTarget = btn.classList.contains(type);
+    if (isTarget) btn.classList.toggle('active');
+  });
+  applyFilters();
+}
+
+// ─── Chart toggle ───
+function toggleChart() {
+  const c = document.getElementById('token-chart-container');
+  const btn = document.getElementById('btn-chart');
+  c.classList.toggle('visible');
+  btn.classList.toggle('active');
+}
+
+function scrollToTurn(idx) {
+  const el = document.getElementById(`turn-${idx}`);
+  if (el) {
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    el.classList.add('expanded');
+  }
+}
+
+// ─── Expand / Collapse all ───
+function expandAll() {
+  document.querySelectorAll('.turn-card').forEach(c => c.classList.add('expanded'));
+  document.querySelectorAll('.subagent-group').forEach(g => { g.classList.remove('collapsed'); g.classList.add('expanded'); });
+}
+
+function collapseAll() {
+  document.querySelectorAll('.turn-card').forEach(c => c.classList.remove('expanded'));
+  document.querySelectorAll('.subagent-group').forEach(g => { g.classList.add('collapsed'); g.classList.remove('expanded'); });
+}
+
+// ─── Utilities ───
+function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+
+function fmtNum(n) {
+  if (n >= 1000000) return (n / 1000000).toFixed(1) + 'M';
+  if (n >= 1000) return (n / 1000).toFixed(1) + 'K';
+  return String(n);
+}
+
+function shortModel(model) {
+  if (!model) return '?';
+  if (model.includes('opus')) return 'Opus';
+  if (model.includes('sonnet')) return 'Sonnet';
+  if (model.includes('haiku')) return 'Haiku';
+  return model.split('-').slice(0, 2).join('-');
+}
+
+function extractInnerText(content) {
+  if (!content) return '';
+  if (typeof content === 'string') return content;
+  if (Array.isArray(content)) {
+    return content.map(b => {
+      if (typeof b === 'string') return b;
+      if (b && b.type === 'text') return b.text || '';
+      return '';
+    }).join('\n');
+  }
+  return String(content);
+}
+
+function getPreview(r, type) {
+  if (type === 'topic') {
+    // Show the topic detection result
+    const asst = r.assistant_content || [];
+    for (const b of asst) {
+      if (b.type === 'text' && b.text) return b.text.trim().substring(0, 120);
+    }
+  }
+  if (type === 'suggestion') {
+    const asst = r.assistant_content || [];
+    for (const b of asst) {
+      if (b.type === 'text' && b.text) return 'Suggestion: ' + b.text.trim().substring(0, 100);
+    }
+  }
+
+  // For sub-agent and main: show tool calls or text
+  const asst = r.assistant_content || [];
+  const toolCalls = asst.filter(b => b.type === 'tool_use');
+  if (toolCalls.length > 0) {
+    const names = toolCalls.map(t => t.name).join(', ');
+    return `${toolCalls.length} tool call${toolCalls.length > 1 ? 's' : ''}: ${names}`;
+  }
+
+  for (const b of asst) {
+    if (b.type === 'text' && b.text) return b.text.trim().substring(0, 120);
+  }
+
+  // Fallback: user message
+  const newMsgs = r.new_messages || [];
+  for (let i = newMsgs.length - 1; i >= 0; i--) {
+    if (newMsgs[i].role === 'user') {
+      const text = extractInnerText(newMsgs[i].content);
+      if (text.trim()) return text.trim().substring(0, 120);
+    }
+  }
+  return '';
+}
+
+// ─── Keyboard shortcuts ───
+document.addEventListener('keydown', e => {
+  if (e.key === 'f' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); toggleSearch(); }
+});
+
+// ─── Auto-load from URL param or list available files ───
+(function() {
+  const params = new URLSearchParams(window.location.search);
+  const fileParam = params.get('file');
+
+  // Detect if we're served (not a file:// URL) — streaming only works when served
+  const isServed = window.location.protocol.startsWith('http');
+
+  if (fileParam) {
+    if (isServed) {
+      startStreaming(fileParam);
+    } else {
+      fetch(fileParam)
+        .then(r => { if (!r.ok) throw new Error(r.statusText); return r.text(); })
+        .then(text => {
+          records = text.trim().split('\n').map((line, i) => {
+            try { return JSON.parse(line); } catch(e) { return null; }
+          }).filter(Boolean);
+          prevSystemPrompt = null;
+          document.getElementById('landing').style.display = 'none';
+          document.getElementById('app').style.display = 'block';
+          document.getElementById('file-name').textContent = fileParam.split('/').pop();
+          renderAll();
+        })
+        .catch(err => console.warn('Could not auto-load file:', err));
+    }
+  }
+
+  if (isServed) {
+    fetch('tasks/')
+      .then(r => { if (!r.ok) throw new Error(); return r.text(); })
+      .then(html => {
+        const links = [...html.matchAll(/href="([^"]+\.jsonl)"/g)].map(m => m[1]);
+        if (links.length === 0) return;
+
+        const listDiv = document.getElementById('file-list');
+        const itemsDiv = document.getElementById('file-list-items');
+        listDiv.style.display = 'block';
+        links.sort().reverse();
+
+        links.forEach(name => {
+          const item = document.createElement('div');
+          item.style.cssText = 'padding:8px 12px;border:1px solid var(--border);border-radius:6px;margin-bottom:4px;cursor:pointer;font-size:12px;color:var(--text-dim);transition:all 0.15s;';
+          item.textContent = name.replace('.jsonl', '');
+          item.onmouseenter = () => { item.style.borderColor = 'var(--accent)'; item.style.color = 'var(--text)'; };
+          item.onmouseleave = () => { item.style.borderColor = 'var(--border)'; item.style.color = 'var(--text-dim)'; };
+          item.onclick = () => {
+            history.replaceState(null, '', '?file=tasks/' + name);
+            startStreaming('tasks/' + name);
+          };
+          itemsDiv.appendChild(item);
+        });
+      })
+      .catch(() => {});
+  }
+})();
+</script>
+</body>
+</html>
